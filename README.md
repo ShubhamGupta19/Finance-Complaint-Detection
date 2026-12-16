@@ -8,6 +8,10 @@
 
 [Example](#try-the-example) · [Architecture](#how-records-move-through-the-pipeline) · [Setup](#run-from-the-repository-root) · [Trade-offs](#trade-offs)
 
+## Tech stack flow
+
+![Parquet to PySpark to Spark ML to Amazon S3](docs/tech-stack-flow.svg)
+
 ## Try the example
 
 Score one valid Parquet batch with a saved model. Check the prediction and archive paths, count the rows, and confirm the output contains the prediction label.
