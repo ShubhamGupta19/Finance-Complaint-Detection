@@ -1,125 +1,95 @@
-# Finance-Complaint-Detection
+# Financial complaint disputes
 
+![Python](https://img.shields.io/badge/Python-3.8-254D70) ![PySpark](https://img.shields.io/badge/PySpark-3.2.1-C14C10) ![Model](https://img.shields.io/badge/Spark_ML-Random_Forest-62469E) ![Storage](https://img.shields.io/badge/S3-Parquet-07665F)
 
-### Problem Statement
-Complaints can provide valuable insights into the issues that people are facing in the marketplace, allowing us to better understand the underlying reasons behind these problems. By analyzing these complaints, we can identify areas where modifications to existing financial products may be needed to address these issues and improve overall customer satisfaction.
+[Example](#try-the-example) · [Architecture](#how-records-move-through-the-pipeline) · [Setup](#run-from-the-repository-root) · [Trade-offs](#trade-offs)
 
+## Project overview
 
+**Will a consumer dispute the response to a complaint?** This project turns historical complaint records into a binary classifier and uses the saved model to score new batches of Parquet files.
 
-### Solution Proposed 
-We can leverage machine learning to address complaints about financial products by analyzing existing complaints to identify problematic issues. This analysis can help us create a model that can quickly identify newly registered complaints and determine whether they are likely to be disputed by the customer or not. By taking quick action to resolve these issues, companies can better satisfy their customers' needs and improve overall customer satisfaction.
+[Training pipeline](finance_complaint/pipeline/training.py) · [Batch scoring](finance_complaint/pipeline/prediction.py) · [Command line](main.py)
 
+## Results and demonstration
 
-## Tech Stack Used
-1. Python 
-2. PySpark
-3. PySpark ML
-4. Airflow as Scheduler
-5. MongoDB
+### Try the example
 
+Score one valid Parquet batch with a saved model. Check the prediction and archive paths, count the rows, and confirm the output contains the prediction label.
 
-## Infrastructure Required.
+## System architecture
 
-1. GCP Compute Engine
-2. S3 Bucket
-3. Artifact Registry
+#### How records move through the pipeline
 
-## Dashboarding
-1. Grafana
-2. Prometheus
-3. Node Exporter
-4. Promtail
-5. Loki
-
-## How to run?
-
-## WorkFLow setup
-
-Create .env file
-
-```
-AWS_ACCESS_KEY_ID=
-AWS_SECRET_ACCESS_KEY=
-MONGO_DB_URL=
-TRAINING=1
-PREDICTION=1
-```
-1- Trigger
-0- Bypass
-
-Build docker image
-```
-docker build -t tc:lts .
+```mermaid
+flowchart TD
+    A[Complaint records] --> B[Ingest and validate]
+    B --> C[Encode categories and assemble features]
+    C --> D[Train and evaluate random forest]
+    D -->|Accepted| E[Model in S3]
+    F[Incoming Parquet] --> G{Required columns present?}
+    G -->|Yes| H[Score with Spark ML]
+    G -->|No| I[Log invalid file]
+    E --> H
+    H --> J[Prediction Parquet]
+    H --> K[Archive input copy]
 ```
 
-Lauch docker image
+## Technology stack
 
-```
-docker run -it -v $(pwd)/finance_artifact:/app/finance_artifact  --env-file=$(pwd)/.env fc:lts
-```
+### Tech stack flow
 
-Steps to run project in local system
+![Parquet to PySpark to Spark ML to Amazon S3](docs/tech-stack-flow.svg)
 
+## Engineering design decisions
 
-1. Build docker image
-   ```
-   docker build -t fc:lts .
-   ```
-2. Set envment variable
-```
-export AWS_ACCESS_KEY_ID=
-export AWS_SECRET_ACCESS_KEY=
-export MONGO_DB_URL=
-export AWS_DEFAULT_REGION="us-east"
-export IMAGE_NAME=fc:lts
-```
-3. To start your application
-```
-docker-compose up
-```
-4. To stop your application
-```
-docker-compose down
-``` 
+### Explore the implementation
 
+| Stage | Design choice |
+| --- | --- |
+| [Ingestion](finance_complaint/component/training/data_ingestion.py) | Download complaint records and append batches to Parquet. |
+| [Feature preparation](finance_complaint/component/training/data_transformation.py) | Use Spark ML stages to index and encode categories and assemble the feature vector. |
+| [Model training](finance_complaint/component/training/model_trainer.py) | Index the target label and fit a random forest. |
+| [Batch output](finance_complaint/pipeline/prediction.py) | Keep the required columns and predicted label together. Write a separate copy of each valid input. |
 
+## Data quality and reliability
 
-In your local system to setup airflow 
+Treat schema validation and output reconciliation as separate checks. A batch can skip invalid files, so compare the prediction and archive outputs with the intended inputs.
 
+## Getting started
 
-AIRFLOW SETUP
+### Run from the repository root
 
-## How to setup airflow
+The [Dockerfile](Dockerfile) uses Ubuntu 20.04 and Java 8. The image starts Airflow by default. Override the entrypoint for a single job.
 
-Set airflow directory
-```
-export AIRFLOW_HOME="[Your airflow directroy]"
+1. Configure your own [model location](finance_complaint/constant/model/) and [data paths](finance_complaint/constant/prediction_pipeline_config/file_config.py). Match the S3 endpoint in the [Spark configuration](finance_complaint/config/spark_manager.py) to your bucket region.
+2. Set `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `MONGO_DB_URL` in the calling shell using your development environment. Spark startup requires network access to resolve its configured JARs.
+3. Build the image and pass the environment by name. Keep credentials outside the build context.
+
+```bash
+docker build -t finance-complaints:local .
+docker run --rm --entrypoint python3 \
+  -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e MONGO_DB_URL \
+  finance-complaints:local main.py --t 1 --p 0
 ```
 
-To install airflow 
-```
-pip install apache-airflow
-```
+| Arguments | Execution |
+| --- | --- |
+| `--t 1 --p 0` | Train and evaluate a candidate model. |
+| `--t 0 --p 1` | Score pending Parquet files using a saved model. |
+| `--t 1 --p 1` | Run training first, followed by batch scoring. |
 
-To configure databse
-```
-airflow db init
-```
+Both flags default to zero. For scoring, stage files with the required columns in the configured input prefix and verify that a saved model exists.
 
-To create login user for airflow
-```
-airflow users create  -e [email] -f [firstname] -l [lastname] -p [password] -r [role]  -u [username]
-```
-To start scheduler
-```
-airflow scheduler
-```
-To launch airflow server
-```
-airflow webserver -p <port_number>
-```
+## Testing
 
-Update in airflow.cfg
-```
-enable_xcom_pickling = True
-```
+### Check a batch
+
+Compare a valid input with its prediction and archive outputs. Check row counts and the prediction label. The writer uses overwrite mode at each output path, so reusing the same filename can replace an earlier result. Invalid files are logged and skipped. The move to the failed directory is currently disabled.
+
+The CLI logs caught exceptions. Check the logs and output paths alongside the process exit code.
+
+## Limitations and future enhancements
+
+### Trade-offs
+
+Reusing filenames can overwrite results. Check logs and output paths as part of each run because the CLI catches exceptions.
