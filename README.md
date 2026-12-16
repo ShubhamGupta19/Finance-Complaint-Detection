@@ -2,19 +2,23 @@
 
 ![Python](https://img.shields.io/badge/Python-3.8-254D70) ![PySpark](https://img.shields.io/badge/PySpark-3.2.1-C14C10) ![Model](https://img.shields.io/badge/Spark_ML-Random_Forest-62469E) ![Storage](https://img.shields.io/badge/S3-Parquet-07665F)
 
+[Example](#try-the-example) · [Architecture](#how-records-move-through-the-pipeline) · [Setup](#run-from-the-repository-root) · [Trade-offs](#trade-offs)
+
+## Project overview
+
 **Will a consumer dispute the response to a complaint?** This project turns historical complaint records into a binary classifier and uses the saved model to score new batches of Parquet files.
 
 [Training pipeline](finance_complaint/pipeline/training.py) · [Batch scoring](finance_complaint/pipeline/prediction.py) · [Command line](main.py)
 
-[Example](#try-the-example) · [Architecture](#how-records-move-through-the-pipeline) · [Setup](#run-from-the-repository-root) · [Trade-offs](#trade-offs)
+## Results and demonstration
 
-## Try the example
+### Try the example
 
 Score one valid Parquet batch with a saved model. Check the prediction and archive paths, count the rows, and confirm the output contains the prediction label.
 
 ## System architecture
 
-### How records move through the pipeline
+#### How records move through the pipeline
 
 ```mermaid
 flowchart TD
@@ -30,15 +34,15 @@ flowchart TD
     H --> K[Archive input copy]
 ```
 
-## Tech stack flow
+## Technology stack
+
+### Tech stack flow
 
 ![Parquet to PySpark to Spark ML to Amazon S3](docs/tech-stack-flow.svg)
 
-## Data quality and reliability
+## Engineering design decisions
 
-Treat schema validation and output reconciliation as separate checks. A batch can skip invalid files, so compare the prediction and archive outputs with the intended inputs.
-
-## Explore the implementation
+### Explore the implementation
 
 | Stage | Design choice |
 | --- | --- |
@@ -47,7 +51,13 @@ Treat schema validation and output reconciliation as separate checks. A batch ca
 | [Model training](finance_complaint/component/training/model_trainer.py) | Index the target label and fit a random forest. |
 | [Batch output](finance_complaint/pipeline/prediction.py) | Keep the required columns and predicted label together. Write a separate copy of each valid input. |
 
-## Run from the repository root
+## Data quality and reliability
+
+Treat schema validation and output reconciliation as separate checks. A batch can skip invalid files, so compare the prediction and archive outputs with the intended inputs.
+
+## Getting started
+
+### Run from the repository root
 
 The [Dockerfile](Dockerfile) uses Ubuntu 20.04 and Java 8. The image starts Airflow by default. Override the entrypoint for a single job.
 
@@ -70,12 +80,16 @@ docker run --rm --entrypoint python3 \
 
 Both flags default to zero. For scoring, stage files with the required columns in the configured input prefix and verify that a saved model exists.
 
-## Check a batch
+## Testing
+
+### Check a batch
 
 Compare a valid input with its prediction and archive outputs. Check row counts and the prediction label. The writer uses overwrite mode at each output path, so reusing the same filename can replace an earlier result. Invalid files are logged and skipped. The move to the failed directory is currently disabled.
 
 The CLI logs caught exceptions. Check the logs and output paths alongside the process exit code.
 
-## Trade-offs
+## Limitations and future enhancements
+
+### Trade-offs
 
 Reusing filenames can overwrite results. Check logs and output paths as part of each run because the CLI catches exceptions.
