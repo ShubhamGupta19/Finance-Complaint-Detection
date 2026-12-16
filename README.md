@@ -6,6 +6,12 @@
 
 [Training pipeline](finance_complaint/pipeline/training.py) · [Batch scoring](finance_complaint/pipeline/prediction.py) · [Command line](main.py)
 
+[Example](#try-the-example) · [Architecture](#how-records-move-through-the-pipeline) · [Setup](#run-from-the-repository-root) · [Trade-offs](#trade-offs)
+
+## Try the example
+
+Score one valid Parquet batch with a saved model. Check the prediction and archive paths, count the rows, and confirm the output contains the prediction label.
+
 ## How records move through the pipeline
 
 ```mermaid
@@ -59,3 +65,7 @@ Both flags default to zero. For scoring, stage files with the required columns i
 Compare a valid input with its prediction and archive outputs. Check row counts and the prediction label. The writer uses overwrite mode at each output path, so reusing the same filename can replace an earlier result. Invalid files are logged and skipped. The move to the failed directory is currently disabled.
 
 The CLI logs caught exceptions. Check the logs and output paths alongside the process exit code.
+
+## Trade-offs
+
+Reusing filenames can overwrite results. Check logs and output paths as part of each run because the CLI catches exceptions.
